@@ -1,73 +1,80 @@
-import numpy as np
 import pickle as pkl
-import sys, sparse
-from rdkit import Chem
-from rdkit.Chem import AllChem, Descriptors
+import sys
 
+import numpy as np
+import sparse
+from rdkit import Chem
+from rdkit.Chem import Descriptors
 
 data = sys.argv[1]
 use_AROMATIC = False
 
-def to_onehot(val, cat):
 
+def to_onehot(val, cat):
     vec = np.zeros(len(cat))
     for i, c in enumerate(cat):
-        if val == c: vec[i] = 1
+        if val == c:
+            vec[i] = 1
 
-    if np.sum(vec) == 0: print('* exception: missing category', val)
+    if np.sum(vec) == 0:
+        print("* exception: missing category", val)
     assert np.sum(vec) == 1
 
     return vec
 
-def atomFeatures(a):
 
+def atomFeatures(a):
     v1 = to_onehot(a.GetFormalCharge(), [-1, 1, 0])[:2]
-    v2 = to_onehot(a.GetNumExplicitHs(), [1, 2, 3, 0])[:3]    
+    v2 = to_onehot(a.GetNumExplicitHs(), [1, 2, 3, 0])[:3]
     v3 = to_onehot(a.GetSymbol(), atom_list)
-    
+
     return np.concatenate([v1, v2, v3], axis=0)
 
-def bondFeatures(bond):
 
-    e1 = to_onehot(str(bond.GetBondType()), ['SINGLE', 'DOUBLE', 'TRIPLE', 'AROMATIC'])[:dim_edge]
+def bondFeatures(bond):
+    e1 = to_onehot(str(bond.GetBondType()), ["SINGLE", "DOUBLE", "TRIPLE", "AROMATIC"])[
+        :dim_edge
+    ]
 
     return np.array(e1)
 
 
-if data=='QM9':
-    data_size=100000
-    n_max=9
-    atom_list=['C','N','O','F']
+if data == "QM9":
+    data_size = 100000
+    n_max = 9
+    atom_list = ["C", "N", "O", "F"]
 
-elif data=='ZINC':
-    data_size=100000
-    n_max=38
-    atom_list=['C','N','O','F','P','S','Cl','Br','I']
+elif data == "ZINC":
+    data_size = 100000
+    n_max = 38
+    atom_list = ["C", "N", "O", "F", "P", "S", "Cl", "Br", "I"]
 
 dim_node = 5 + len(atom_list)
 dim_edge = 3
 if use_AROMATIC:
     dim_edge = dim_edge + 1
-    
-smisuppl = pkl.load(open('./'+data+'_smi.pkl','rb'))
+
+smisuppl = pkl.load(open("./" + data + "_smi.pkl", "rb"))
 
 DV = []
-DE = [] 
+DE = []
 DY = []
 Dsmi = []
 for i, smi in enumerate(smisuppl):
-
-    mol = Chem.MolFromSmiles(Chem.MolToSmiles(Chem.MolFromSmiles(smi),isomericSmiles=False))  
+    mol = Chem.MolFromSmiles(
+        Chem.MolToSmiles(Chem.MolFromSmiles(smi), isomericSmiles=False)
+    )
     mol = Chem.MolFromSmiles(Chem.MolToSmiles(mol))
-    if use_AROMATIC == False: Chem.Kekulize(mol)
+    if use_AROMATIC == False:
+        Chem.Kekulize(mol)
     n_atom = mol.GetNumHeavyAtoms()
-        
+
     # node DV
     node = np.zeros((n_max, dim_node), dtype=bool)
     for j in range(n_atom):
         atom = mol.GetAtomWithIdx(j)
-        node[j, :]=atomFeatures(atom)
-    
+        node[j, :] = atomFeatures(atom)
+
     # edge DE
     edge = np.zeros((n_max, n_max, dim_edge), dtype=bool)
     for j in range(n_atom - 1):
@@ -85,15 +92,18 @@ for i, smi in enumerate(smisuppl):
     DE.append(edge)
     DY.append(property)
 
-    if use_AROMATIC: Dsmi.append(Chem.MolToSmiles(mol))
-    else: Dsmi.append(Chem.MolToSmiles(mol, kekuleSmiles=True))
+    if use_AROMATIC:
+        Dsmi.append(Chem.MolToSmiles(mol))
+    else:
+        Dsmi.append(Chem.MolToSmiles(mol, kekuleSmiles=True))
 
     if i % 1000 == 0:
         print(i, flush=True)
 
-    if len(DV) == data_size: break
+    if len(DV) == data_size:
+        break
 
-# np array    
+# np array
 DV = np.asarray(DV, dtype=bool)
 DE = np.asarray(DE, dtype=bool)
 DY = np.asarray(DY)
@@ -104,5 +114,5 @@ DV = sparse.COO.from_numpy(DV)
 DE = sparse.COO.from_numpy(DE)
 
 # save
-with open(data+'_graph.pkl','wb') as fw:
+with open(data + "_graph.pkl", "wb") as fw:
     pkl.dump([DV, DE, DY, Dsmi], fw)
